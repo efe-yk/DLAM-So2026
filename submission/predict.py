@@ -155,7 +155,14 @@ def main() -> None:
     # if either fails to load here we fall back to the neural ensemble alone
     # rather than risk producing nothing at all.
     weight = float(blob.get("gbm_weight") or 0.0)
-    gbm_path = args.checkpoint.parent / "gbm.pkl"
+    # Bundled inside the package directory so the archive root holds exactly
+    # the four entries the submission format names.
+    gbm_path = Path(__file__).resolve().parent / "src" / "dlam" / "gbm.pkl"
+    if weight > 0 and not gbm_path.exists():
+        # A silent degradation here would cost ~0.095 WAPE with nothing in the
+        # log to explain it, so say so rather than quietly dropping the blend.
+        print(f"WARNING: {gbm_path.name} not found beside the package; "
+              f"predicting with the neural ensemble alone.")
     if weight > 0 and gbm_path.exists():
         try:
             import pickle

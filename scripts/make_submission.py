@@ -169,7 +169,7 @@ def main() -> None:
     )
 
     if gbm_payload is not None:
-        shutil.copy(args.gbm, out_dir / "gbm.pkl")
+        shutil.copy(args.gbm, out_dir / "src" / "dlam" / "gbm.pkl")
 
     shutil.copy(ROOT / "submission" / "predict.py", out_dir / "predict.py")
     for name in PACKAGE_FILES:
@@ -185,8 +185,8 @@ def main() -> None:
     archive = ROOT / "artifacts" / "final_submission.zip"
     archive.unlink(missing_ok=True)
     subprocess.run(
-        ["zip", "-r", str(archive), "predict.py", "requirements.txt", "checkpoint.pt", "src"]
-        + (["gbm.pkl"] if gbm_payload is not None else []),
+        ["zip", "-r", str(archive), "predict.py", "requirements.txt",
+         "checkpoint.pt", "src"],
         cwd=out_dir, check=True, stdout=subprocess.DEVNULL,
     )
     size_mb = archive.stat().st_size / 1e6

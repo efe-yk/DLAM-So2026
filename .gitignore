@@ -29,3 +29,7 @@ final_submission.zip
 
 # OS / editor
 .DS_Store
+
+# Generated figures (rebuild with scripts/make_architecture_figure.py)
+report/architecture.pdf
+report/architecture.png
