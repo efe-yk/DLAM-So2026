@@ -1,0 +1,31 @@
+# Environments
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Data (downloaded from Hugging Face; see scripts/download_data.py)
+data/
+
+# Training outputs
+artifacts/
+*.pt
+*.ckpt
+predictions/
+final_submission.zip
+
+# LaTeX build products
+*.aux
+*.log
+*.out
+*.bbl
+*.blg
+*.synctex.gz
+*.fdb_latexmk
+*.fls
+
+# OS / editor
+.DS_Store
