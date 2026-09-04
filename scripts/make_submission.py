@@ -64,6 +64,51 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
+# The second dataset's code, documentation and run outputs. Nothing here is
+# imported by predict.py; it travels under src/ because the brief puts
+# additional code there, and the panel CSV itself is left out at 153 MB.
+AIRLINE_FILES = ["README.md", "RESULTS.md", "REPORT_RESULTS_SECTION.md",
+                 "train_local.py", "eval_local.py",
+                 "us_wide_tft_feature_engineering.ipynb",
+                 "train_tft_us_wide_ensemble.ipynb"]
+AIRLINE_TREES = ["results"]
+# Training runs whose Lightning logs are packaged, read from where each run
+# wrote them rather than from a second copy kept in the repository.
+AIRLINE_RUNS = ["training", "training_local", "training_local_d16",
+                "training_local_d64", "training_local_d64_clim_lr3e3",
+                "training_local_fast"]
+
+
+def copy_extras(out_dir: Path) -> None:
+    """Add the additional dataset under src/, and the report at the root."""
+    airline = out_dir / "src" / "airline"
+    airline.mkdir(parents=True)
+    for name in AIRLINE_FILES:
+        source = ROOT / "airline" / name
+        if source.exists():
+            shutil.copy(source, airline / name)
+        else:
+            print(f"  warning: airline/{name} is missing, not packaged")
+    for name in AIRLINE_TREES:
+        source = ROOT / "airline" / name
+        if source.is_dir():
+            shutil.copytree(source, airline / name)
+    for run in AIRLINE_RUNS:
+        for seed_logs in sorted((ROOT / "airline" / run).glob("logs_seed_*")):
+            shutil.copytree(seed_logs, airline / "logs" / run / seed_logs.name)
+    shutil.copy(ROOT / "airline" / "data engineering" / "us_wide_tft_panel.zip",
+                airline / "us_wide_tft_panel.zip")
+
+    # The report is written in LaTeX and compiled elsewhere; ship the PDF if one
+    # has been built, and say so plainly if not, rather than shipping silence.
+    report = ROOT / "report" / "report.pdf"
+    if report.exists():
+        shutil.copy(report, out_dir / "report.pdf")
+    else:
+        print("  warning: report/report.pdf is missing -- compile report.tex "
+              "and add it to the archive root before submitting")
+
+
 def main() -> None:
     """Package a trained checkpoint into a runnable submission archive."""
     args = parse_args()
@@ -116,26 +161,15 @@ def main() -> None:
     if preprocessor.cross_series and preprocessor.zone_labels is None:
         preprocessor = panel.preprocessor
 
-    # Context = the last encoder_len steps of the panel, i.e. the validation
-    # window: covariates known, labels never released.
+    # No encoder context is bundled. The rules forbid carrying public validation
+    # covariates into the private test period, and shipping training covariates
+    # would be the same trick one window earlier. At inference the encoder is
+    # fed the forecast window's own covariates instead, which costs 1.2% WAPE on
+    # the internal holdout (0.1192 -> 0.1206) against 27% for an empty context.
     enc = cfg.encoder_len
-    context_known = panel.known[:, -enc:]
-    context_target = panel.target_norm[:, -enc:]
-    context_available = panel.target_known[:, -enc:].astype(np.float32)
     context_end = pd.Timestamp(panel.times[-1])
-
-    # Un-imputed covariates for the same window, so inference can interpolate
-    # across the join into the forecast window exactly as training did.
-    frames = [train_df] if val_input is None else [train_df, val_input]
-    combined = pd.concat(frames, ignore_index=True, sort=False)
-    context_times = panel.times[-enc:]
-    context_raw = _pivot(
-        combined[combined["timestamp"].isin(context_times)],
-        np.array(preprocessor.series_ids), context_times, KNOWN_COLS,
-    )
-    print(f"context: {enc} steps ending {context_end}, "
-          f"labelled fraction {context_available.mean():.2f} "
-          f"(positioned for the {args.target_window} window)")
+    print(f"encoder context: none bundled; inference uses the forecast window "
+          f"itself ({enc} steps)")
 
     gbm_payload = None
     if args.gbm:
@@ -153,11 +187,7 @@ def main() -> None:
         out_dir / "checkpoint.pt",
         models,
         preprocessor,
-        context_known,
-        context_target,
-        context_available,
         context_end,
-        context_raw=context_raw,
         gbm_weight=args.gbm_weight if gbm_payload else 0.0,
         extra={
             "runs": runs,
@@ -171,22 +201,42 @@ def main() -> None:
     if gbm_payload is not None:
         shutil.copy(args.gbm, out_dir / "src" / "dlam" / "gbm.pkl")
 
+    copy_extras(out_dir)
+
     shutil.copy(ROOT / "submission" / "predict.py", out_dir / "predict.py")
     for name in PACKAGE_FILES:
         shutil.copy(ROOT / "src" / "dlam" / name, out_dir / "src" / "dlam" / name)
-    requirements = ["torch>=2.2", "pandas>=2.2", "numpy>=1.26"]
+    # Every dependency is pinned to the version this archive was built and
+    # verified against, rather than a floor. The booster is a pickle, so
+    # scikit-learn has to match; the rest are pinned for the same reason the
+    # assignment asks for reproducibility. A clean install of these exact
+    # versions was confirmed to reproduce the submitted predictions.
+    import numpy
+    import pandas
+    import sklearn
+    requirements = [
+        f"torch=={torch.__version__.split('+')[0]}",
+        f"pandas=={pandas.__version__}",
+        f"numpy=={numpy.__version__}",
+    ]
     if gbm_payload is not None:
-        # Exact pin: the booster is a pickle, and scikit-learn does not
-        # guarantee cross-version unpickling.
-        import sklearn
         requirements.append(f"scikit-learn=={sklearn.__version__}")
-    (out_dir / "requirements.txt").write_text("\n".join(requirements) + "\n")
+    # requirements.txt cannot constrain the interpreter, and the pinned torch
+    # has no wheels below Python 3.10, so the tested version is stated in a
+    # comment for whoever creates the environment.
+    header = (
+        "# Verified on Python 3.12 and 3.13, which produce identical output.\n"
+        "# The pinned torch has no wheels below Python 3.10; on 3.9 the archive\n"
+        "# still runs with torch 2.8 and scikit-learn 1.6, matching to 8e-6, but\n"
+        "# that combination is untested as a whole and not recommended.\n"
+    )
+    (out_dir / "requirements.txt").write_text(header + "\n".join(requirements) + "\n")
 
     archive = ROOT / "artifacts" / "final_submission.zip"
     archive.unlink(missing_ok=True)
     subprocess.run(
         ["zip", "-r", str(archive), "predict.py", "requirements.txt",
-         "checkpoint.pt", "src"],
+         "checkpoint.pt", "src"] + (["report.pdf"] if (out_dir / "report.pdf").exists() else []),
         cwd=out_dir, check=True, stdout=subprocess.DEVNULL,
     )
     size_mb = archive.stat().st_size / 1e6

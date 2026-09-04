@@ -1,0 +1,109 @@
+{
+  "config": {
+    "output_dir": "./output",
+    "target": "delay_rate",
+    "group_id": "series_id",
+    "time_idx": "time_idx",
+    "num_series": 96,
+    "num_timestamps": 4320,
+    "encoder_length": 168,
+    "forecast_horizon": 24,
+    "train_frac": 0.7,
+    "val_frac": 0.15,
+    "tft_hyperparameters": {
+      "hidden_size": 16,
+      "attention_head_size": 2,
+      "dropout": 0.1,
+      "hidden_continuous_size": 8,
+      "learning_rate": 0.03,
+      "gradient_clip_val": 0.1
+    },
+    "loss_quantiles": [
+      0.1,
+      0.5,
+      0.9
+    ],
+    "batch_size": 128,
+    "max_epochs": 50,
+    "early_stop_patience": 8,
+    "ensemble_seeds": [
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "seed_checkpoints": {
+    "1": "/content/output/checkpoints/seed_1/best.ckpt",
+    "2": "/content/output/checkpoints/seed_2/best.ckpt",
+    "3": "/content/output/checkpoints/seed_3/best.ckpt",
+    "4": "/content/output/checkpoints/seed_4/best.ckpt"
+  },
+  "seed_val_losses": {
+    "1": 0.13451053202152252,
+    "2": 0.1610017567873001,
+    "3": 0.13133332133293152,
+    "4": 0.13842865824699402
+  },
+  "evaluation_metrics": {
+    "seed_1": {
+      "MAE": 0.20977,
+      "RMSE": 0.264376,
+      "MAPE": 8664484.0,
+      "SMAPE": 121.181023,
+      "R2": 0.059927,
+      "pinball_q0.1": 0.031815,
+      "pinball_q0.5": 0.104885,
+      "pinball_q0.9": 0.096333
+    },
+    "seed_2": {
+      "MAE": 0.223558,
+      "RMSE": 0.317253,
+      "MAPE": 3433403.5,
+      "SMAPE": 154.097153,
+      "R2": -0.353727,
+      "pinball_q0.1": 0.0688,
+      "pinball_q0.5": 0.111779,
+      "pinball_q0.9": 0.065126
+    },
+    "seed_3": {
+      "MAE": 0.203215,
+      "RMSE": 0.26428,
+      "MAPE": 7828485.0,
+      "SMAPE": 122.10939,
+      "R2": 0.060605,
+      "pinball_q0.1": 0.035723,
+      "pinball_q0.5": 0.101607,
+      "pinball_q0.9": 0.057125
+    },
+    "seed_4": {
+      "MAE": 0.219368,
+      "RMSE": 0.266712,
+      "MAPE": 10278541.0,
+      "SMAPE": 117.815765,
+      "R2": 0.043236,
+      "pinball_q0.1": 0.078471,
+      "pinball_q0.5": 0.109684,
+      "pinball_q0.9": 0.060867
+    },
+    "ensemble_mean": {
+      "MAE": 0.208357,
+      "RMSE": 0.268384,
+      "MAPE": 7446006.0,
+      "SMAPE": 124.820709,
+      "R2": 0.031203,
+      "pinball_q0.1": 0.041861,
+      "pinball_q0.5": 0.104179,
+      "pinball_q0.9": 0.065036
+    }
+  },
+  "interval_calibration": {
+    "nominal_coverage": 0.8,
+    "empirical_coverage": 0.4275173611111111
+  },
+  "low_vs_high_volume_mae": {
+    "low_volume_mae": 0.20835743844509125,
+    "high_volume_mae": NaN
+  },
+  "seed_disagreement_mean": 0.07397875189781189
+}

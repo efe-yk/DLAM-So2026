@@ -1,0 +1,20 @@
+{
+  "panel_shape": [
+    414720,
+    37
+  ],
+  "num_series": 96,
+  "num_timestamps": 4320,
+  "target_statistics": {
+    "mean": 0.26344250253606777,
+    "std": 0.30703010079758775,
+    "min": 0.0,
+    "max": 6.0
+  },
+  "denominator_statistics": {
+    "mean": 7.393576388888889,
+    "std": 11.63526095619391,
+    "min": 0.0,
+    "max": 106.0
+  }
+}

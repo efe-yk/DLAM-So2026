@@ -1,0 +1,44 @@
+{
+  "target": [
+    "delay_rate"
+  ],
+  "known_future": [
+    "hour_sin",
+    "hour_cos",
+    "dow_sin",
+    "dow_cos",
+    "day_of_month_sin",
+    "day_of_month_cos",
+    "day_of_year_sin",
+    "day_of_year_cos",
+    "week_of_year_sin",
+    "week_of_year_cos",
+    "month_sin",
+    "month_cos",
+    "is_weekend",
+    "is_month_start",
+    "is_month_end",
+    "is_quarter_start",
+    "is_quarter_end",
+    "is_us_federal_holiday",
+    "is_day_before_or_after_us_holiday"
+  ],
+  "observed": [
+    "total_flights",
+    "eligible_flights",
+    "delayed_flights",
+    "has_scheduled_flights",
+    "low_volume_observation"
+  ],
+  "static_categorical": [
+    "series_id"
+  ],
+  "static_real": [
+    "mean_scheduled_volume",
+    "mean_daily_volume",
+    "active_day_fraction",
+    "flight_volume_share",
+    "log_mean_scheduled_volume",
+    "airport_rank"
+  ]
+}

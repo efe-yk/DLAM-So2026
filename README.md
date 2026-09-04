@@ -9,7 +9,7 @@ model.
 | Model | WAPE | MAE | RMSE | MAPE | sMAPE |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Official course baseline | 48.098 | 5.294 | 6.972 | 61.351 | 52.709 |
-| **Ours — `44-v4-ensemble`** | **12.217** | **1.345** | **2.519** | **14.100** | **13.363** |
+| **Ours — `44-v6-history`** | **12.217** | **1.345** | **2.519** | **14.100** | **13.363** |
 | | **−74.6%** | −74.6% | −63.9% | −77.0% | −74.6% |
 
 First place on the public validation leaderboard. Submission history:
@@ -20,38 +20,40 @@ First place on the public validation leaderboard. Submission history:
 | `44-v2-ens4` | 12.901 | + more training data, + 4-seed ensembling |
 | `44-v3-ens4` | 12.309 | + cross-series features |
 | `44-v3-ens5` | 12.214 | + gradient-boosting blend |
-| **`44-v4-ensemble` (submitted)** | **12.217** | GBM normalisation aligned with the bundle |
+| `44-v4-ensemble` | 12.217 | GBM normalisation aligned with the bundle |
+| `44-v5-ensemble` | 12.250 | compliant inference, no history available |
+| **`44-v6-history` (submitted)** | **12.217** | reads `train.csv` from the input directory |
 
-### Why `44-v4-ensemble` and not `44-v3-ens5`
+### On the encoder context
 
-`v3-ens5` scored 0.0029 better — 0.024% relative, roughly a fortieth of the
-seed-to-seed noise we measured. The two differ only in which window the GBM's
-feature statistics were fitted on: `v3-ens5` used 4320 steps while the
-submission bundle supplies 3984-step statistics, so **the archive cannot
-reproduce `v3-ens5`**. Shipping it would have meant embedding a second
-preprocessor in the bundle purely to chase a difference far inside the noise,
-on a validation window that is not the one we are graded on.
+Submissions up to `v4` bundled the validation window's covariates into the
+checkpoint as encoder context. The course clarified that the private evaluation
+receives only the test input plus the submitted code and checkpoint, and that
+public validation covariates must not be used as context for the test period,
+so that was removed. `v5` fell back to the forecast window's own covariates and
+lost 0.034 points.
 
-`v4` is the configuration whose archive was verified end-to-end and whose
-leaderboard score is therefore known rather than assumed. Picking `v3-ens5`
-on a 0.024% margin would be exactly the leaderboard-chasing this project
-otherwise avoided — see the calibration discussion in section 7.
+`v6` reads the `train.csv` the graders supply in the input directory, which is
+the intended source of observed history, and recovers the loss: 12.217, level
+with the non-compliant `v4`. Nothing is bundled; everything comes from
+`--input_dir`.
 
-Internal holdout comparison of every method we built (WAPE as a ratio):
+Internal holdout comparison of every method we built, all measured on the same
+terminal 336-hour block so the rows are like-for-like (WAPE as a ratio):
 
 | Method | WAPE |
 | --- | ---: |
-| `naive_last_value` | 0.5471 |
-| `lag168_repeat` (the course baseline) | 0.4792 |
-| `seasonal_mean` | 0.3269 |
-| Ridge on the same features | 0.1665 |
+| `naive_last_value` | 0.5450 |
+| `lag168_repeat` (the course baseline) | 0.4549 |
+| `seasonal_mean` | 0.3140 |
+| Ridge on the same 31 features | 0.1628 |
 | Gradient boosting | 0.1414 |
 | Bi-LSTM | 0.1367 ± 0.0036 (3-seed ensemble: 0.1330) |
 | Single TFT | 0.1271 ± 0.0013 |
 | TFT 4-seed ensemble | 0.1230 |
 | Single TFT + cross-series | 0.1244 ± 0.0014 |
 | TFT 4-seed + cross-series | 0.1190 |
-| **+ GBM blend (submitted)** | **0.1185** |
+| **+ GBM blend (submitted)** | **0.1183** |
 
 Scores are from the public validation leaderboard. Metrics there are reported
 as percentages; internally we use WAPE as a ratio (12.901 == 0.12901).
@@ -60,7 +62,9 @@ as percentages; internally we use WAPE as a ratio (12.901 == 0.12901).
 
 ## 1. Setup
 
-Requires Python 3.12. The project pins its own virtual environment.
+Requires **Python 3.12** (3.10 or newer; the pinned torch has no wheels below
+3.10). The submission's `requirements.txt` states this in a comment, since a
+requirements file cannot constrain the interpreter itself. The project pins its own virtual environment.
 
 ```bash
 # create the environment (uv shown; python -m venv works too)
@@ -131,7 +135,7 @@ plus the TFT's variable-selection and attention weights:
 .venv/bin/python scripts/make_submission.py \
   --runs xs_s1234 xs_s2345 xs_s3456 xs_s4567 \
   --gbm artifacts/gbm/gbm.pkl --gbm-weight 0.12 \
-  --target-window test --model-name 44-v3-ens5
+  --target-window test --model-name 44-v6-history
 ```
 
 `--target-window` selects which window the bundled encoder context is
@@ -142,9 +146,20 @@ pipeline against a CSV whose leaderboard score is already known.
 ### Inference contract
 
 The archive is self-contained: no training data, no network access.
-`checkpoint.pt` carries the four member state dicts, the fitted preprocessor
-(feature statistics, per-series target mean/std, hour-of-week climatology) and
-the encoder context block for the hours preceding the forecast window.
+`checkpoint.pt` carries the four member state dicts and the fitted preprocessor
+(feature statistics, per-series target mean/std, hour-of-week climatology). It
+bundles **no encoder context**: the course requires that the private evaluation
+receive only the test input plus the submitted code and checkpoint, so the
+encoder is fed the forecast window's own covariates at inference time. Nothing
+outside `--input_dir` is ever read.
+
+The gradient-boosting component ships as `src/dlam/gbm.pkl` rather than inside
+`checkpoint.pt`, because `torch.load` unpickles the blob eagerly: an embedded
+scikit-learn object would make the whole checkpoint unloadable wherever
+scikit-learn is missing or a different version, taking the neural ensemble down
+with it. All dependency versions are pinned exactly, and a clean install of
+`requirements.txt` was verified to reproduce the submitted predictions bit for
+bit.
 
 ```bash
 python predict.py --input_dir /data/input \
@@ -154,9 +169,20 @@ python predict.py --input_dir /data/input \
 
 `predict.py` validates its inputs and fails loudly on a mismatch (missing
 covariate columns, unknown series ids, a ragged forecast index) rather than
-emitting quietly wrong numbers. It reports the offset between the bundled
-context and the forecast start; the model is trained to tolerate a gap, but an
-unexpected one is worth knowing about.
+emitting quietly wrong numbers. It locates the two inputs by the documented
+names first and otherwise by their column signatures, so a differently-named
+private input still resolves.
+
+Rehearse the whole thing against the public validation window with:
+
+```bash
+bash scripts/rehearse_submission.sh
+```
+
+It extracts the archive into a clean directory, hands it only the three files
+the graders supply, runs CPU-only, and asserts the output schema, row count,
+index match, and absence of NaNs or negatives. Every packaging bug in this
+project was caught by that rehearsal and by nothing else.
 
 ## 4. Method
 
@@ -259,6 +285,7 @@ src/dlam/
 scripts/        download, baselines, sweep, training, analysis, packaging
 submission/     predict.py shipped inside final_submission.zip
 notebooks/      optional Colab training notebook
+airline/        the additional dataset: US airport delays (section 8)
 
 EXPERIMENTS.md  chronological log of every experiment, including failures
 CREDITS.md      group members
@@ -292,9 +319,130 @@ stable offset across both submissions:
 | --- | ---: | ---: | ---: |
 | v1 (single TFT) | 12.78 | 13.411 | +0.63 |
 | v2 (4-seed ensemble) | 12.30 | 12.901 | +0.60 |
+| v3 (+ cross-series) | 11.90 | 12.309 | +0.41 |
+| v4 (+ GBM blend) | 11.85 | 12.217 | +0.37 |
+| v5 (compliant inference) | 11.88 | 12.250 | +0.37 |
+| v6 (history from input dir) | 11.83 | 12.217 | +0.39 |
 
 The leaderboard was used only to confirm calibration, never to select between
 configurations — which is why the offset did not drift.
 
 See `EXPERIMENTS.md` for the full chronological record, including the
 rejected LSTM and GBM ensemble candidates and the bugs caught before shipping.
+
+## 8. Additional dataset — US airport delay rates
+
+The second, self-chosen dataset. It is fully independent of the graded task:
+nothing in `src/dlam/` or `predict.py` imports from `airline/`.
+
+### The data
+
+Hourly on-time performance for the **96 busiest US airports**, 4320 hourly
+steps per airport. The target is
+
+    delay_rate = delayed_flights / eligible_flights
+
+a bounded ratio whose distribution is strongly zero-inflated: **45% of all
+observations are exactly zero**, and the median is 0.167. That single property
+explains most of the result below.
+
+`us_wide_tft_feature_engineering.ipynb` builds the panel into
+`us_wide_tft_panel.csv` — 96 series x 4320 steps x 34 columns, 153 MB. The CSV
+is not tracked because it exceeds GitHub's 100 MB file limit;
+`airline/data engineering/us_wide_tft_panel.zip` (6 MB) is, and `load_panel()`
+extracts it automatically on first use, so no manual step is needed.
+
+Features: 12 cyclical calendar encodings, 7 holiday and boundary flags, 3
+observed flight-volume series, 5 static per-airport volume statistics, and a
+per-series hour-of-week climatology (`add_climatology`) fitted on the training
+region alone.
+
+### Protocol
+
+| | |
+| --- | --- |
+| encoder / horizon | 168 h -> 24 h |
+| splits | train `[0, 3024)`, val `[3024, 3672)`, test `[3672, 4320)` |
+| evaluation | every forecast origin, thinned to one per day: **2880 windows x 24 h** (96 airports x 30 origins) |
+| model | Temporal Fusion Transformer (`pytorch-forecasting`), QuantileLoss q in {0.1, 0.5, 0.9} |
+| optimiser | Ranger |
+
+Both evaluation splits pin `min_prediction_length` to the full 24 h horizon.
+The training set deliberately allows shorter decoders, and `from_dataset`
+inherits that, which silently admitted 2304 windows shorter than 24 h into a
+5184-window validation set. Short horizons are easier, so every logged
+`val_MAE` was optimistic by roughly 0.03 before this was pinned.
+
+### Reproducing
+
+```bash
+cd airline
+
+# (a) the reported run: 64 units, 50 epochs, ~5 h on CPU (M1 Ultra)
+python train_local.py --seeds 1 --epochs 50 --train-stride 4 \
+  --device cpu --batch-size 512 --hidden-size 64 \
+  --hidden-continuous-size 32 --lr 3e-3 --gradient-clip-val 1.0 \
+  --out training_local_d64
+
+# (b) the inherited 46 K configuration, for the capacity ablation
+python train_local.py --seeds 1 --epochs 50 --train-stride 4 \
+  --device cpu --batch-size 512 --out training_local_d16
+
+# (c) score any checkpoint against the classical baselines, identical windows
+python eval_local.py --checkpoint training_local_d64/checkpoints/seed_1/best.ckpt \
+  --split test --csv results/tft_d64_50ep_test.csv
+python eval_local.py --checkpoint training_local_d64/checkpoints/seed_1/best.ckpt \
+  --split val  --csv results/tft_d64_50ep_val.csv
+```
+
+`--device cpu` and `--num-workers 0` are the defaults deliberately. Dataloader
+workers deadlock against MPS on macOS, and MPS itself runs this model **8x
+slower than CPU** (8.7 s/step against 1.1 s at batch 512) — the network is small
+and built from many tiny operations, so kernel-launch overhead dominates and the
+GPU never gets to work. `--train-stride 4` keeps every fourth forecast origin;
+at stride 1 the panel yields 290,304 near-identical overlapping windows.
+
+`eval_local.py` computes the baselines on exactly the windows the model was
+asked to predict, and asserts that actuals recovered from the panel match the
+tensors the model was scored on to within 1e-5. A silent misalignment there
+would invalidate every number in the table, so it fails loudly instead.
+
+### Results
+
+Test split, all models on identical windows:
+
+| Model | WAPE | MAE | RMSE | SMAPE | R² |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Hour-of-week climatology | **54.03** | **0.1688** | **0.2599** | 57.79 | **0.373** |
+| Seasonal naive, lag 168 h | 56.18 | 0.1755 | 0.3004 | **46.99** | 0.162 |
+| Seasonal naive, lag 24 h | 57.83 | 0.1807 | 0.3080 | 48.70 | 0.120 |
+| TFT, 64 units, 50 epochs | 69.71 | 0.2178 | 0.3358 | 134.50 | −0.046 |
+| TFT, 16 units, 1 epoch | 85.62 | 0.2675 | 0.3653 | 141.27 | −0.238 |
+| Per-airport training mean | 86.43 | 0.2700 | 0.3302 | 120.65 | −0.012 |
+
+**The corrected pipeline is sound; the model is not competitive on this
+target.** Restoring the training schedule and raising the hidden width from 16
+to 64 units (46 K -> 504 K parameters) improved test MAE from 0.2675 to 0.2178
+— a real 19% gain — but a three-line hour-of-week mean reaches 0.1688 and the
+TFT's test R² is negative.
+
+The diagnostic is what happens at the split boundary. From validation to test
+the climatology's MAE worsens 11% (0.1520 -> 0.1688) while the TFT's worsens
+34% (0.1631 -> 0.2178). The test period is harder for every model, but the TFT
+degrades three times as fast: it is fitting period-specific structure that does
+not persist. Two properties of the target account for this — the 45% zero mass,
+which the quantile loss handles badly (TFT SMAPE 124–134 against the
+climatology's 58–60, i.e. worst exactly where the target is small), and the
+168 h encoder, which gives the model a single sample of each hour-of-week slot
+where the climatology averages ~18 weeks of them.
+
+This contrasts sharply with the graded dataset, where the same architecture
+beats the same climatology baseline by a wide margin (WAPE 32.7 -> 12.8). The
+difference is not the model but the target: a zero-inflated ratio against a
+smooth, strictly positive load index.
+
+`airline/RESULTS.md` carries the full write-up, including what was wrong with
+the first implementation. `airline/REPORT_RESULTS_SECTION.md` is the same
+material formatted for the report. `airline/results/*.csv` are the score tables
+`eval_local.py` produced, and `airline/<run>/logs_seed_*/` the per-epoch
+Lightning logs for every run.
